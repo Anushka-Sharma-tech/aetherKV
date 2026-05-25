@@ -3,6 +3,7 @@
 #include <sstream>
 #include <vector>
 #include <unordered_map>
+#include <fstream>
 #include <chrono>
 
 using namespace std;
@@ -10,7 +11,8 @@ using namespace std::chrono;
 
 // ─── Global State Layers ─────────────────────────────────────────────────────
 unordered_map<string, string> store;
-unordered_map<string, long long> expiryMap; // Maps keys to absolute UNIX epoch expiration times
+unordered_map<string, long long> expiryMap;
+const string DB_FILE = "store.db";
 
 // ─── Temporal Utilities ──────────────────────────────────────────────────────
 vector<string> parse(const string& input) {
@@ -21,14 +23,12 @@ vector<string> parse(const string& input) {
     return tokens;
 }
 
-// Returns current Unix timestamp in seconds
 long long now() {
     return duration_cast<seconds>(
         system_clock::now().time_since_epoch()
     ).count();
 }
 
-// Lazy Deletion Guard: Evaluates temporal state and flushes expired allocations
 bool isExpired(const string& key) {
     if (expiryMap.count(key) == 0) return false;
     if (now() >= expiryMap[key]) {
@@ -39,7 +39,74 @@ bool isExpired(const string& key) {
     return false;
 }
 
+// ─── Persistence Layer ───────────────────────────────────────────────────────
+
+// Serializes memory snapshot chunks out to physical disk configurations
+void saveToFile() {
+    ofstream file(DB_FILE);
+    if (!file.is_open()) { 
+        cerr << "Error writing to " << DB_FILE << "\n"; 
+        return; 
+    }
+    int count = 0;
+    for (auto& pair : store) {
+        string key = pair.first;
+        // Skip keys that have already expired to keep database clean
+        if (isExpired(key)) continue;
+
+        file << "KEY "    << key << "\n";
+        file << "VALUE "  << pair.second << "\n";
+        if (expiryMap.count(key) > 0) {
+            file << "EXPIRY " << expiryMap[key] << "\n";
+        } else {
+            file << "EXPIRY -1\n";
+        }
+        file << "---\n";
+        count++;
+    }
+    file.close();
+    cout << "Saved " << count << " keys safely to " << DB_FILE << "\n";
+}
+
+// Hydrates raw file stream chunks back into volatile RAM maps on boot
+void loadFromFile() {
+    ifstream file(DB_FILE);
+    if (!file.is_open()) return; // No file yet, fresh initial launch
+
+    string line, currentKey, currentValue;
+    long long currentExpiry = -1;
+
+    while (getline(file, line)) {
+        if (line == "---") {
+            // End of one entry block boundary — load if valid and unexpired
+            if (!currentKey.empty()) {
+                if (currentExpiry == -1 || currentExpiry > now()) {
+                    store[currentKey] = currentValue;
+                    if (currentExpiry != -1) {
+                        expiryMap[currentKey] = currentExpiry;
+                    }
+                }
+            }
+            // Reset block variables for next record stream
+            currentKey = ""; 
+            currentValue = ""; 
+            currentExpiry = -1;
+        }
+        else if (line.substr(0, 4) == "KEY ")    currentKey   = line.substr(4);
+        else if (line.substr(0, 6) == "VALUE ")  currentValue = line.substr(6);
+        else if (line.substr(0, 7) == "EXPIRY ") currentExpiry = stoll(line.substr(7));
+    }
+    file.close();
+    if (!store.empty()) {
+        cout << "Loaded " << store.size() << " keys from " << DB_FILE << "\n";
+    }
+}
+
+// ─── Main Interface Loop ─────────────────────────────────────────────────────
 int main() {
+    // Hydrate the memory footprint immediately on process initialization
+    loadFromFile();
+
     string input;
     cout << "AetherKV Engine Initialized. Type HELP for commands\n";
 
@@ -67,11 +134,11 @@ int main() {
                     value += tokens[i];
                 }
                 store[tokens[1]] = value;
-                expiryMap.erase(tokens[1]); // Clear any existing TTL on overwrite
+                expiryMap.erase(tokens[1]); 
                 cout << "OK\n";
             }
         }
-        // 2. GET Command: Evaluates expiration boundary before access execution
+        // 2. GET Command
         else if (cmd == "GET" || cmd == "get") {
             if (tokens.size() < 2) {
                 cout << "Usage: GET <key>\n";
@@ -96,7 +163,7 @@ int main() {
                 cout << "OK\n";
             }
         }
-        // 4. TTL Command: Assign operational lifetime limits
+        // 4. TTL Command
         else if (cmd == "TTL" || cmd == "ttl") {
             if (tokens.size() < 3) {
                 cout << "Usage: TTL <key> <seconds>\n";
@@ -108,7 +175,7 @@ int main() {
                 cout << "OK (expires in " << seconds << "s)\n";
             }
         }
-        // 5. TTLCHECK Command: Calculate remaining baseline delta offsets
+        // 5. TTLCHECK Command
         else if (cmd == "TTLCHECK" || cmd == "ttlcheck") {
             if (tokens.size() < 2) {
                 cout << "Usage: TTLCHECK <key>\n";
@@ -126,7 +193,6 @@ int main() {
         }
         // 6. KEYS Command
         else if (cmd == "KEYS" || cmd == "keys") {
-            // Sweep expired nodes out of current tracking view first
             vector<string> validKeys;
             for (const auto& pair : store) {
                 if (!isExpired(pair.first)) validKeys.push_back(pair.first);
@@ -139,6 +205,10 @@ int main() {
                     cout << i++ << ") " << k << "\n";
                 }
             }
+        }
+        // 7. SAVE Command: Manual system snapshot flusher
+        else if (cmd == "SAVE" || cmd == "save") {
+            saveToFile();
         }
         else {
             cout << "(unknown command: " << cmd << ")\n";

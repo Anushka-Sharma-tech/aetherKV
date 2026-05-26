@@ -40,8 +40,6 @@ bool isExpired(const string& key) {
 }
 
 // ─── Persistence Layer ───────────────────────────────────────────────────────
-
-// Serializes memory snapshot chunks out to physical disk configurations
 void saveToFile() {
     ofstream file(DB_FILE);
     if (!file.is_open()) { 
@@ -51,7 +49,6 @@ void saveToFile() {
     int count = 0;
     for (auto& pair : store) {
         string key = pair.first;
-        // Skip keys that have already expired to keep database clean
         if (isExpired(key)) continue;
 
         file << "KEY "    << key << "\n";
@@ -68,17 +65,15 @@ void saveToFile() {
     cout << "Saved " << count << " keys safely to " << DB_FILE << "\n";
 }
 
-// Hydrates raw file stream chunks back into volatile RAM maps on boot
 void loadFromFile() {
     ifstream file(DB_FILE);
-    if (!file.is_open()) return; // No file yet, fresh initial launch
+    if (!file.is_open()) return;
 
     string line, currentKey, currentValue;
     long long currentExpiry = -1;
 
     while (getline(file, line)) {
         if (line == "---") {
-            // End of one entry block boundary — load if valid and unexpired
             if (!currentKey.empty()) {
                 if (currentExpiry == -1 || currentExpiry > now()) {
                     store[currentKey] = currentValue;
@@ -87,10 +82,7 @@ void loadFromFile() {
                     }
                 }
             }
-            // Reset block variables for next record stream
-            currentKey = ""; 
-            currentValue = ""; 
-            currentExpiry = -1;
+            currentKey = ""; currentValue = ""; currentExpiry = -1;
         }
         else if (line.substr(0, 4) == "KEY ")    currentKey   = line.substr(4);
         else if (line.substr(0, 6) == "VALUE ")  currentValue = line.substr(6);
@@ -104,7 +96,6 @@ void loadFromFile() {
 
 // ─── Main Interface Loop ─────────────────────────────────────────────────────
 int main() {
-    // Hydrate the memory footprint immediately on process initialization
     loadFromFile();
 
     string input;
@@ -206,12 +197,42 @@ int main() {
                 }
             }
         }
-        // 7. SAVE Command: Manual system snapshot flusher
+        // 7. COUNT Command
+        else if (cmd == "COUNT" || cmd == "count") {
+            vector<string> expired;
+            for (auto& pair : store) {
+                if (isExpired(pair.first)) expired.push_back(pair.first);
+            }
+            cout << store.size() << " keys in store\n";
+        }
+        // 8. FLUSH Command
+        else if (cmd == "FLUSH" || cmd == "flush") {
+            store.clear();
+            expiryMap.clear();
+            cout << "OK — all keys deleted\n";
+        }
+        // 9. SAVE Command
         else if (cmd == "SAVE" || cmd == "save") {
             saveToFile();
         }
+        // 10. HELP Command
+        else if (cmd == "HELP" || cmd == "help") {
+            cout << "\nAetherKV — Persistent Key-Value Store\n\n";
+            cout << "Commands:\n";
+            cout << "  SET <key> <value>      store a value\n";
+            cout << "  GET <key>              retrieve a value\n";
+            cout << "  DEL <key>              delete a key\n";
+            cout << "  TTL <key> <seconds>    set expiry on a key\n";
+            cout << "  TTLCHECK <key>         see seconds remaining\n";
+            cout << "  KEYS                   list all keys\n";
+            cout << "  COUNT                  number of keys stored\n";
+            cout << "  FLUSH                  delete all keys\n";
+            cout << "  SAVE                   persist data to disk\n";
+            cout << "  HELP                   show this menu\n";
+            cout << "  exit                   quit\n\n";
+        }
         else {
-            cout << "(unknown command: " << cmd << ")\n";
+            cout << "(unknown command — type HELP)\n";
         }
     }
     return 0;

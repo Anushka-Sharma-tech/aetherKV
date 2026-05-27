@@ -106,6 +106,7 @@ int main() {
         getline(cin, input);
 
         if (cin.eof() || input == "exit" || input == "EXIT") {
+            saveToFile(); // Upgrade 2: Triggers explicit save before dropping frame bounds
             cout << "Exiting AetherKV. Goodbye!\n";
             break;
         }
@@ -212,7 +213,6 @@ int main() {
             long long ms = duration_cast<milliseconds>(end - start).count();
             cout << "Inserted " << n << " keys in " << ms << "ms\n";
             
-            // Cleanup benchmark keys from memory footprint
             for (int i = 0; i < n; i++) store.erase("bench_key_" + to_string(i));
         }
         // 11. HELP Command

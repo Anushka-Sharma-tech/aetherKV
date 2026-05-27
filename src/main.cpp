@@ -14,7 +14,7 @@ unordered_map<string, string> store;
 unordered_map<string, long long> expiryMap;
 const string DB_FILE = "store.db";
 
-// ─── Temporal Utilities ──────────────────────────────────────────────────────
+// ─── Utilities ───────────────────────────────────────────────────────────────
 vector<string> parse(const string& input) {
     vector<string> tokens;
     stringstream ss(input);
@@ -94,7 +94,7 @@ void loadFromFile() {
     }
 }
 
-// ─── Main Interface Loop ─────────────────────────────────────────────────────
+// ─── Main Loop ───────────────────────────────────────────────────────────────
 int main() {
     loadFromFile();
 
@@ -116,18 +116,8 @@ int main() {
 
         // 1. SET Command
         if (cmd == "SET" || cmd == "set") {
-            if (tokens.size() < 3) {
-                cout << "Usage: SET <key> <value>\n";
-            } else {
-                string value = "";
-                for (size_t i = 2; i < tokens.size(); i++) {
-                    if (i > 2) value += " ";
-                    value += tokens[i];
-                }
-                store[tokens[1]] = value;
-                expiryMap.erase(tokens[1]); 
-                cout << "OK\n";
-            }
+            if (tokens.size() < 3) cout << "Usage: SET <key> <value>\n";
+            else { store[tokens[1]] = tokens[2]; cout << "OK\n"; }
         }
         // 2. GET Command
         else if (cmd == "GET" || cmd == "get") {
@@ -199,10 +189,6 @@ int main() {
         }
         // 7. COUNT Command
         else if (cmd == "COUNT" || cmd == "count") {
-            vector<string> expired;
-            for (auto& pair : store) {
-                if (isExpired(pair.first)) expired.push_back(pair.first);
-            }
             cout << store.size() << " keys in store\n";
         }
         // 8. FLUSH Command
@@ -215,7 +201,21 @@ int main() {
         else if (cmd == "SAVE" || cmd == "save") {
             saveToFile();
         }
-        // 10. HELP Command
+        // 10. BENCH Command
+        else if (cmd == "BENCH" || cmd == "bench") {
+            int n = 100000;
+            auto start = system_clock::now();
+            for (int i = 0; i < n; i++) {
+                store["bench_key_" + to_string(i)] = "value_" + to_string(i);
+            }
+            auto end = system_clock::now();
+            long long ms = duration_cast<milliseconds>(end - start).count();
+            cout << "Inserted " << n << " keys in " << ms << "ms\n";
+            
+            // Cleanup benchmark keys from memory footprint
+            for (int i = 0; i < n; i++) store.erase("bench_key_" + to_string(i));
+        }
+        // 11. HELP Command
         else if (cmd == "HELP" || cmd == "help") {
             cout << "\nAetherKV — Persistent Key-Value Store\n\n";
             cout << "Commands:\n";
@@ -228,6 +228,7 @@ int main() {
             cout << "  COUNT                  number of keys stored\n";
             cout << "  FLUSH                  delete all keys\n";
             cout << "  SAVE                   persist data to disk\n";
+            cout << "  BENCH                  run 100,000 write operations test\n";
             cout << "  HELP                   show this menu\n";
             cout << "  exit                   quit\n\n";
         }

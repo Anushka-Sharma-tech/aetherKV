@@ -106,7 +106,7 @@ int main() {
         getline(cin, input);
 
         if (cin.eof() || input == "exit" || input == "EXIT") {
-            saveToFile(); // Upgrade 2: Triggers explicit save before dropping frame bounds
+            saveToFile(); 
             cout << "Exiting AetherKV. Goodbye!\n";
             break;
         }
@@ -115,10 +115,20 @@ int main() {
         vector<string> tokens = parse(input);
         string cmd = tokens[0];
 
-        // 1. SET Command
+        // 1. SET Command (Upgrade 3: Recombines slice arrays for safe multi-word values)
         if (cmd == "SET" || cmd == "set") {
-            if (tokens.size() < 3) cout << "Usage: SET <key> <value>\n";
-            else { store[tokens[1]] = tokens[2]; cout << "OK\n"; }
+            if (tokens.size() < 3) {
+                cout << "Usage: SET <key> <value>\n";
+            } else {
+                string value = "";
+                for (size_t i = 2; i < tokens.size(); i++) {
+                    if (i > 2) value += " ";
+                    value += tokens[i];
+                }
+                store[tokens[1]] = value;
+                expiryMap.erase(tokens[1]); 
+                cout << "OK\n";
+            }
         }
         // 2. GET Command
         else if (cmd == "GET" || cmd == "get") {
@@ -219,7 +229,7 @@ int main() {
         else if (cmd == "HELP" || cmd == "help") {
             cout << "\nAetherKV — Persistent Key-Value Store\n\n";
             cout << "Commands:\n";
-            cout << "  SET <key> <value>      store a value\n";
+            cout << "  SET <key> <value>      store a value (supports multi-word strings)\n";
             cout << "  GET <key>              retrieve a value\n";
             cout << "  DEL <key>              delete a key\n";
             cout << "  TTL <key> <seconds>    set expiry on a key\n";
